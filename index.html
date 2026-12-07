@@ -91,6 +91,18 @@ textarea{min-height:110px}
       <label><input type="radio" name="n" value="3"><span>3</span></label>
       <label><input type="radio" name="n" value="4"><span>4</span></label>
     </div>
+    <h2 style="margin-top:16px">Formation</h2>
+    <select id="form" aria-label="Formation">
+      <option value="">Ingen, jämn fördelning</option>
+      <option value="4-4-2">4-4-2</option>
+      <option value="4-3-3">4-3-3</option>
+      <option value="4-5-1">4-5-1</option>
+      <option value="4-2-3-1">4-2-3-1</option>
+      <option value="3-5-2">3-5-2</option>
+      <option value="3-4-3">3-4-3</option>
+      <option value="5-3-2">5-3-2</option>
+    </select>
+    <p class="muted" id="formnote" style="margin:8px 0 0">Formationen gäller för tio utespelare per lag. Har lagen färre spelare skalas den ner i samma proportioner.</p>
     <div class="row" style="margin-top:14px">
       <button class="btn" id="gen">Skapa lag</button>
       <button class="btn ghost" id="again" hidden>Slumpa om</button>
@@ -156,31 +168,61 @@ $("attend").onchange=e=>{const id=e.target.dataset.id;if(!id)return;e.target.che
 $("all").onclick=()=>{players.forEach(p=>present.add(p.id));save();renderAttend()};
 $("none").onclick=()=>{present.clear();save();renderAttend()};
 
+const FORMS={"4-4-2":[4,4,2],"4-3-3":[4,3,3],"4-5-1":[4,5,1],"4-2-3-1":[4,5,1],"3-5-2":[3,5,2],"3-4-3":[3,4,3],"5-3-2":[5,3,2]};
+try{$("form").value=localStorage.getItem("yis_form")||""}catch(e){}
+$("form").onchange=()=>{try{localStorage.setItem("yis_form",$("form").value)}catch(e){}};
+function quotas(f,size){
+  const raw=f.map(x=>x*size/10),q=raw.map(Math.floor);
+  let left=size-q.reduce((a,b)=>a+b,0);
+  raw.map((r,i)=>[r-Math.floor(r),i]).sort((a,b)=>b[0]-a[0]||Math.random()-.5).slice(0,left).forEach(([,i])=>q[i]++);
+  return q;
+}
+let lastNote="",lastForm="";
 function generate(){
   const n=+document.querySelector("input[name=n]:checked").value;
   const here=players.filter(p=>present.has(p.id));
   const out=$("result");
   if(here.length<n){out.innerHTML=`<div class="card empty">Bocka i minst ${n} spelare för att skapa ${n} lag.</div>`;return}
-  const teams=Array.from({length:n},()=>({list:[]}));
-  POS.forEach(pos=>{
+  const fname=$("form").value,f=FORMS[fname]||null;
+  const base=Math.floor(here.length/n),extra=here.length%n;
+  const teams=shuffle(Array.from({length:n},()=>({list:[]}))).map((t,i)=>({list:[],size:base+(i<extra?1:0)}));
+  teams.forEach(t=>t.q=f?quotas(f,t.size):null);
+  const cnt=(t,p)=>t.list.filter(x=>x.pos===p).length;
+  const left=[];
+  POS.forEach((pos,pi)=>{
     shuffle(here.filter(p=>p.pos===pos)).forEach(pl=>{
-      const min=Math.min(...teams.map(t=>t.list.length));
-      const posMin=Math.min(...teams.map(t=>t.list.filter(x=>x.pos===pos).length));
-      const cand=teams.filter(t=>t.list.filter(x=>x.pos===pos).length===posMin&&t.list.length<=min+1);
-      const pool=cand.length?cand:teams.filter(t=>t.list.length===min);
-      const best=Math.min(...pool.map(t=>t.list.length));
-      const pick=shuffle(pool.filter(t=>t.list.length===best))[0];
-      pick.list.push(pl);
+      let pool=teams.filter(t=>t.list.length<t.size);
+      if(f){
+        const need=t=>t.q[pi]-cnt(t,pos);
+        const m=Math.max(...pool.map(need));
+        if(m<=0){left.push(pl);return}
+        pool=pool.filter(t=>need(t)===m);
+      }else{
+        const m=Math.min(...pool.map(t=>cnt(t,pos)));
+        pool=pool.filter(t=>cnt(t,pos)===m);
+      }
+      const m2=Math.min(...pool.map(t=>t.list.length));
+      shuffle(pool.filter(t=>t.list.length===m2))[0].list.push(pl);
     });
   });
-  last=teams;showTeams();
+  shuffle(left).forEach(pl=>{
+    let pool=teams.filter(t=>t.list.length<t.size);
+    const m=Math.min(...pool.map(t=>cnt(t,pl.pos)));
+    shuffle(pool.filter(t=>cnt(t,pl.pos)===m))[0].list.push(pl);
+  });
+  lastNote="";
+  if(f){
+    const miss=POS.map((p,i)=>[p,teams.reduce((a,t)=>a+t.q[i],0)-here.filter(x=>x.pos===p).length]).filter(x=>x[1]>0);
+    if(miss.length)lastNote="Formationen "+fname+" behöver fler spelare på position än ni har: "+miss.map(([p,d])=>d+" "+(p==="Back"?"backar":p==="Mittfältare"?"mittfältare":"anfallare")+" saknas").join(", ")+". Lagen fylls upp med övriga spelare.";
+  }
+  lastForm=fname;last=teams;showTeams();
 }
 function showTeams(){
   const names=["Lag 1","Lag 2","Lag 3","Lag 4"];
-  $("result").innerHTML='<div class="teams">'+last.map((t,i)=>{
+  $("result").innerHTML=(lastNote?`<div class="card" style="border-color:var(--red)">${lastNote}</div>`:"")+'<div class="teams">'+last.map((t,i)=>{
     const c=p=>t.list.filter(x=>x.pos===p).length;
-    return `<article class="team"><header><h3>${names[i]}</h3><span class="tag">${t.list.length} spelare</span></header>
-    <div class="stats tag">${c("Back")} backar · ${c("Mittfältare")} mittfältare · ${c("Anfallare")} anfallare</div>
+    return `<article class="team"><header><h3>${names[i]}</h3><span class="tag">${t.list.length} spelare${lastForm?" · "+lastForm:""}</span></header>
+    <div class="stats tag">${c("Back")} backar · ${c("Mittfältare")} mittfältare · ${c("Anfallare")} anfallare${t.q?" (mål "+t.q.join("-")+")":""}</div>
     <ul>${POS.flatMap(p=>t.list.filter(x=>x.pos===p).sort(byName)).map(x=>`<li><span>${esc(x.name)}</span><span class="tag">${x.pos}</span></li>`).join("")}</ul></article>`}).join("")+"</div>";
   $("again").hidden=false;$("print").hidden=false;
   $("result").scrollIntoView({behavior:"smooth",block:"start"});
