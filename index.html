@@ -113,7 +113,7 @@ textarea{min-height:110px}
       <option value="3-4-3">3-4-3</option>
       <option value="5-3-2">5-3-2</option>
     </select>
-    <p class="muted" style="margin:8px 0 0">Formationen gäller för tio utespelare per lag. Har lagen färre spelare skalas den ner i samma proportioner.</p>
+    <p class="muted" style="margin:8px 0 0">Formationen gäller för tio utespelare per lag. Har lagen färre spelare skalas den ner i samma proportioner. Målvakter räknas i närvaron men tas inte med i lagen.</p>
     <div class="row" style="margin-top:14px">
       <button class="btn" id="gen">Skapa lag</button>
       <button class="btn ghost" id="again" hidden>Slumpa om</button>
@@ -151,13 +151,13 @@ textarea{min-height:110px}
     <h2>Lägg till spelare</h2>
     <div class="row">
       <input type="text" id="nm" placeholder="Namn" aria-label="Namn" autocomplete="off">
-      <select id="ps" aria-label="Position"><option>Back</option><option>Mittfältare</option><option>Anfallare</option></select>
+      <select id="ps" aria-label="Position"><option>Back</option><option>Mittfältare</option><option>Anfallare</option><option>Målvakt</option></select>
       <button class="btn" id="add">Lägg till</button>
     </div>
   </div>
   <div class="card">
     <h2>Importera många på en gång</h2>
-    <p class="muted">Klistra in en spelare per rad: namn, komma, position. Till exempel ”Anna Svensson, Back”. Du kan skriva B, M eller A för position.</p>
+    <p class="muted">Klistra in en spelare per rad: namn, komma, position. Till exempel ”Anna Svensson, Back”. Du kan skriva B, M, A eller MV (målvakt) för position.</p>
     <textarea id="bulk" placeholder="Anna Svensson, Back&#10;Erik Johansson, Mittfältare"></textarea>
     <div class="row" style="margin-top:10px"><button class="btn" id="imp">Importera</button><span class="muted" id="impmsg"></span></div>
   </div>
@@ -173,12 +173,13 @@ textarea{min-height:110px}
 </section>
 </main>
 <script>
-const POS=["Back","Mittfältare","Anfallare"];
-const PL={Back:"Backar",Mittfältare:"Mittfältare",Anfallare:"Anfallare"};
+const POS=["Målvakt","Back","Mittfältare","Anfallare"],OUT=["Back","Mittfältare","Anfallare"];
+const PL={Målvakt:"Målvakter",Back:"Backar",Mittfältare:"Mittfältare",Anfallare:"Anfallare"};
 let players=[],present=new Set(),last=null,log=[];
-const SEED=[["Adam Friman","Mittfältare"],["Adam Qvistgaard","Mittfältare"],["Albin Grahn","Back"],["Axel Andreasson","Back"],["Betele Negash","Mittfältare"],["Charlie Johansson","Anfallare"],["Daniel Larsson","Back"],["David Korneliusson","Mittfältare"],["Denis Taku","Anfallare"],["Dilan Raouf","Mittfältare"],["Emil Andersson","Mittfältare"],["Emil Sjöstedt","Anfallare"],["Eric Wennström","Back"],["Felix Stengarn","Back"],["Filip Andreasson","Back"],["Fredrik Strand","Back"],["Noah Larsson","Anfallare"],["Ian Magnusson","Back"],["Isse Mohamud","Anfallare"],["Jonas Berglund","Back"],["Kevin Dahlström","Back"],["Khaled","Mittfältare"],["Marco Oinonen","Back"],["Martin Sajovic","Back"],["Mattias Andrén","Back"],["Milo Stenfeldt","Back"],["Mohamad \"Mommo\" Salem","Anfallare"],["Pontus Ewen","Anfallare"],["Pontus Wallin","Mittfältare"],["Rasmus Cassanelli","Mittfältare"],["Steffen Hjort Sörensen","Mittfältare"],["Tim Boskic","Mittfältare"],["Tim Karlsson","Anfallare"]];
+const SEEDV="2";
+const SEED=[["Adam Friman","Mittfältare"],["Adam Qvistgaard","Mittfältare"],["Albin Grahn","Back"],["Andreas Olsson","Målvakt"],["Axel Andreasson","Back"],["Charlie Johansson","Anfallare"],["Daniel Larsson","Back"],["David Korneliusson","Mittfältare"],["Denis Taku","Anfallare"],["Dilan Raouf","Mittfältare"],["Emil Andersson","Mittfältare"],["Emil Sjöstedt","Anfallare"],["Felix Stengarn","Back"],["Filip Andreasson","Back"],["Gabbe Nuur Mohamed","Anfallare"],["Noah Larsson","Anfallare"],["Jonas Berglund","Back"],["Kevin Dahlström","Back"],["Marco Oinonen","Back"],["Martin Sajovic","Back"],["Mattias Andrén","Back"],["Milo Stenfeldt","Back"],["Mohamad \"Mommo\" Salem","Anfallare"],["Oscar Olsson","Mittfältare"],["Pontus Berkefors","Målvakt"],["Pontus Ewen","Anfallare"],["Pontus Wallin","Mittfältare"],["Samuel Henriksson","Målvakt"],["Steffen Hjort Sörensen","Mittfältare"],["Tim Boskic","Mittfältare"],["Tim Karlsson","Anfallare"]];
 const seedPlayers=()=>SEED.map((p,i)=>({id:"s"+i,name:p[0],pos:p[1]}));
-try{const sp=localStorage.getItem("yis_players");players=sp===null?seedPlayers():JSON.parse(sp);present=new Set(JSON.parse(localStorage.getItem("yis_present")||"[]"));log=JSON.parse(localStorage.getItem("yis_log")||"[]")}catch(e){players=players.length?players:seedPlayers()}
+try{const sp=localStorage.getItem("yis_players"),nv=localStorage.getItem("yis_seedv")!==SEEDV;players=sp===null||nv?seedPlayers():JSON.parse(sp);present=nv?new Set():new Set(JSON.parse(localStorage.getItem("yis_present")||"[]"));if(nv){localStorage.setItem("yis_seedv",SEEDV);localStorage.setItem("yis_players",JSON.stringify(players));localStorage.removeItem("yis_present")}log=JSON.parse(localStorage.getItem("yis_log")||"[]")}catch(e){players=players.length?players:seedPlayers()}
 const $=id=>document.getElementById(id);
 const save=()=>{try{localStorage.setItem("yis_players",JSON.stringify(players));localStorage.setItem("yis_present",JSON.stringify([...present]))}catch(e){}};
 const saveLog=()=>{try{localStorage.setItem("yis_log",JSON.stringify(log))}catch(e){}};
@@ -231,7 +232,7 @@ function quotas(f,size){
 let lastNote="",lastForm="";
 function generate(){
   const n=+document.querySelector("input[name=n]:checked").value;
-  const here=players.filter(p=>present.has(p.id));
+  const here=players.filter(p=>present.has(p.id)&&p.pos!=="Målvakt");
   const out=$("result");
   if(here.length<n){out.innerHTML=`<div class="card empty">Bocka i minst ${n} spelare för att skapa ${n} lag.</div>`;return}
   const fname=$("form").value,f=FORMS[fname]||null;
@@ -240,7 +241,7 @@ function generate(){
   teams.forEach(t=>t.q=f?quotas(f,t.size):null);
   const cnt=(t,p)=>t.list.filter(x=>x.pos===p).length;
   const left=[];
-  POS.forEach((pos,pi)=>{
+  OUT.forEach((pos,pi)=>{
     shuffle(here.filter(p=>p.pos===pos)).forEach(pl=>{
       let pool=teams.filter(t=>t.list.length<t.size);
       if(f){
@@ -263,7 +264,7 @@ function generate(){
   });
   lastNote="";
   if(f){
-    const miss=POS.map((p,i)=>[p,teams.reduce((a,t)=>a+t.q[i],0)-here.filter(x=>x.pos===p).length]).filter(x=>x[1]>0);
+    const miss=OUT.map((p,i)=>[p,teams.reduce((a,t)=>a+t.q[i],0)-here.filter(x=>x.pos===p).length]).filter(x=>x[1]>0);
     if(miss.length)lastNote="Formationen "+fname+" behöver fler spelare på position än ni har: "+miss.map(([p,d])=>d+" "+(p==="Back"?"backar":p==="Mittfältare"?"mittfältare":"anfallare")+" saknas").join(", ")+". Lagen fylls upp med övriga spelare.";
   }
   lastForm=fname;last=teams;showTeams();
@@ -335,7 +336,7 @@ function addPlayer(){
   players.push({id:uid(),name,pos:$("ps").value});$("nm").value="";$("nm").focus();save();renderSquad();renderAttend();
 }
 $("add").onclick=addPlayer;$("nm").onkeydown=e=>{if(e.key==="Enter")addPlayer()};
-const posOf=s=>{s=s.trim().toLowerCase();if(!s)return null;if(s[0]==="b")return"Back";if(s[0]==="m")return"Mittfältare";if(s[0]==="a")return"Anfallare";return null};
+const posOf=s=>{s=s.trim().toLowerCase();if(!s)return null;if(s==="mv"||s.startsWith("må")||s.startsWith("mal"))return"Målvakt";if(s[0]==="b")return"Back";if(s[0]==="m")return"Mittfältare";if(s[0]==="a")return"Anfallare";return null};
 $("imp").onclick=()=>{
   let ok=0,bad=[];
   $("bulk").value.split(/\n/).map(l=>l.trim()).filter(Boolean).forEach(l=>{
