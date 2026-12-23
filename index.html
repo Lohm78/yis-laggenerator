@@ -148,6 +148,11 @@ textarea{min-height:110px}
 
 <section id="squad" hidden>
   <div class="card">
+      <h2>Uppdatera trupp från Dropbox</h2>
+      <p class="muted">Hämtar senaste Excel-listan. Närvaro och historik sparas.</p>
+      <div class="row"><button class="btn" id="syncdrop">Uppdatera trupp</button><span class="muted" id="syncmsg" role="status" aria-live="polite"></span></div>
+    </div>
+    <div class="card">
     <h2>Lägg till spelare</h2>
     <div class="row">
       <input type="text" id="nm" placeholder="Namn" aria-label="Namn" autocomplete="off">
@@ -354,6 +359,34 @@ $("copy").onclick=async()=>{
 };
 $("reset").onclick=()=>{if(confirm("Ersätt truppen med startlistan? Dina ändringar försvinner.")){players=seedPlayers();present.clear();save();renderSquad();renderAttend();$("result").innerHTML=""}};
 $("clear").onclick=()=>{if(players.length&&confirm("Ta bort alla spelare?")){players=[];present.clear();save();renderSquad();renderAttend();$("result").innerHTML=""}};
+  $("syncdrop").onclick=async()=>{
+    const btn=$("syncdrop"),msg=$("syncmsg");btn.disabled=true;msg.textContent="Hämtar truppen...";
+    try{
+      const res=await fetch("/.netlify/functions/trupp",{cache:"no-store"});
+      const data=await res.json();
+      if(!res.ok||!Array.isArray(data.players)||!data.players.length)throw new Error(data.error||"Ingen giltig trupp hittades.");
+      const seen=new Set(),next=[];
+      for(const item of data.players){
+        const name=String(item.name||"").trim(),pos=item.pos;
+        if(!name||!POS.includes(pos))throw new Error("Felaktig spelarrad i Excel.");
+        const key=name.toLocaleLowerCase("sv-SE");
+        if(seen.has(key))throw new Error("Dubblett i Excel: "+name);
+        seen.add(key);
+        const old=players.find(p=>p.name.toLocaleLowerCase("sv-SE")===key);
+        next.push({id:old?old.id:uid(),name,pos});
+      }
+      const added=next.filter(p=>!players.some(o=>o.id===p.id)).length;
+      const removed=players.filter(p=>!next.some(x=>x.id===p.id)).length;
+      if(!confirm(`Uppdatera truppen till ${next.length} spelare? ${added} nya, ${removed} borttagna. Historiken behålls.`)){
+        msg.textContent="Avbrutet. Inga ändringar gjordes.";return;
+      }
+      players=next;present=new Set([...present].filter(id=>players.some(p=>p.id===id)));
+      last=null;$("result").innerHTML="";$("again").hidden=true;$("print").hidden=true;
+      save();renderSquad();renderAttend();
+      msg.textContent=`Klart: ${next.length} spelare, ${added} nya, ${removed} borttagna.`;
+    }catch(e){msg.textContent="Kunde inte uppdatera: "+e.message;}
+    finally{btn.disabled=false;}
+  };
 renderAttend();renderSquad();
 </script>
 </body>
