@@ -362,7 +362,7 @@ $("clear").onclick=()=>{if(players.length&&confirm("Ta bort alla spelare?")){pla
   $("syncdrop").onclick=async()=>{
     const btn=$("syncdrop"),msg=$("syncmsg");btn.disabled=true;msg.textContent="Hämtar truppen...";
     try{
-      const res=await fetch("/.netlify/functions/trupp",{cache:"no-store"});
+      const res=await fetch("/api/trupp",{cache:"no-store"});
       const data=await res.json();
       if(!res.ok||!Array.isArray(data.players)||!data.players.length)throw new Error(data.error||"Ingen giltig trupp hittades.");
       const seen=new Set(),next=[];
