@@ -2,5 +2,16 @@
   "name": "yis-laggenerator",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] }
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yis-franvaro",
+      "database_id": "a331a2c4-f1db-44ea-9744-b38a33ddcdd9"
+    }
+  ]
 }
