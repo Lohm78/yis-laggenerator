@@ -85,7 +85,7 @@ textarea{min-height:110px}
       <button class="btn ghost small" id="all">Markera alla</button>
       <button class="btn ghost small" id="none">Avmarkera alla</button>
     </div>
-    <div id="attend"></div>
+    <p class="muted" id="absmsg" role="status">Hämtar frånvaro...</p><div id="attend"></div>
   </div>
   <div class="card noprint">
     <h2>Spara träningen</h2>
@@ -181,6 +181,7 @@ textarea{min-height:110px}
 const POS=["Målvakt","Back","Mittfältare","Anfallare"],OUT=["Back","Mittfältare","Anfallare"];
 const PL={Målvakt:"Målvakter",Back:"Backar",Mittfältare:"Mittfältare",Anfallare:"Anfallare"};
 let players=[],present=new Set(),last=null,log=[];
+  let absent=new Set(),absenceReady=false;
 const SEEDV="2";
 const SEED=[["Adam Friman","Mittfältare"],["Adam Qvistgaard","Mittfältare"],["Albin Grahn","Back"],["Andreas Olsson","Målvakt"],["Axel Andreasson","Back"],["Charlie Johansson","Anfallare"],["Daniel Larsson","Back"],["David Korneliusson","Mittfältare"],["Denis Taku","Anfallare"],["Dilan Raouf","Mittfältare"],["Emil Andersson","Mittfältare"],["Emil Sjöstedt","Anfallare"],["Felix Stengarn","Back"],["Filip Andreasson","Back"],["Gabbe Nuur Mohamed","Anfallare"],["Noah Larsson","Anfallare"],["Jonas Berglund","Back"],["Kevin Dahlström","Back"],["Marco Oinonen","Back"],["Martin Sajovic","Back"],["Mattias Andrén","Back"],["Milo Stenfeldt","Back"],["Mohamad \"Mommo\" Salem","Anfallare"],["Oscar Olsson","Mittfältare"],["Pontus Berkefors","Målvakt"],["Pontus Ewen","Anfallare"],["Pontus Wallin","Mittfältare"],["Samuel Henriksson","Målvakt"],["Steffen Hjort Sörensen","Mittfältare"],["Tim Boskic","Mittfältare"],["Tim Karlsson","Anfallare"]];
 const seedPlayers=()=>SEED.map((p,i)=>({id:"s"+i,name:p[0],pos:p[1]}));
@@ -206,12 +207,12 @@ function renderAttend(){
   box.innerHTML=POS.map(p=>{
     const g=players.filter(x=>x.pos===p).sort(byName);if(!g.length)return"";
     return `<h3>${PL[p]} (${g.filter(x=>present.has(x.id)).length}/${g.length})</h3><div class="grp" style="margin-bottom:14px">`+
-      g.map(x=>`<label class="pl"><input type="checkbox" data-id="${x.id}" ${present.has(x.id)?"checked":""}><span>${esc(x.name)}</span></label>`).join("")+"</div>";
+      g.map(x=>`<label class="pl"><input type="checkbox" data-id="${x.id}" ${present.has(x.id)?"checked":""} ${absent.has(x.name.toLocaleLowerCase("sv-SE"))?"disabled":""}><span>${esc(x.name)}${absent.has(x.name.toLocaleLowerCase("sv-SE"))?" (anmäld frånvaro)":""}</span></label>`).join("")+"</div>";
   }).join("");
   $("count").textContent=present.size+" av "+players.length+" på träning";
 }
-$("attend").onchange=e=>{const id=e.target.dataset.id;if(!id)return;e.target.checked?present.add(id):present.delete(id);save();renderAttend()};
-$("all").onclick=()=>{players.forEach(p=>present.add(p.id));save();renderAttend()};
+$("attend").onchange=e=>{const id=e.target.dataset.id;if(!id)return;if(absent.has(players.find(p=>p.id===id)?.name.toLocaleLowerCase("sv-SE")))return;e.target.checked?present.add(id):present.delete(id);save();renderAttend()};
+$("all").onclick=()=>{players.forEach(p=>{if(!absent.has(p.name.toLocaleLowerCase("sv-SE")))present.add(p.id)});save();renderAttend()};
 $("none").onclick=()=>{present.clear();save();renderAttend()};
 
 $("dt").value=today();
