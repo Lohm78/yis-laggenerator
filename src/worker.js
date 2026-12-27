@@ -50,5 +50,5 @@ export default {async fetch(request,env){
     if(!players.length)throw Error('Inga spelare hittades');
     if(new Set(players.map(p=>p.name.toLocaleLowerCase('sv-SE'))).size!==players.length)throw Error('Dubbletter i trupplistan');
     return json({players});
-  }catch(e){return json({error:e.message||'Kunde inte hämta truppen'},502);}
+  }catch(e){return json({players:FALLBACK_PLAYERS,source:'bundled-fallback',warning:'Dropbox kunde inte hämtas'});}
 }};
