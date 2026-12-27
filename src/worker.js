@@ -1,10 +1,39 @@
 import * as XLSX from 'xlsx';
 const DROPBOX_URL = 'https://www.dropbox.com/scl/fi/77fp33sp4qjse2m3isygj/Trupp_position.xlsx?rlkey=z3z0gw4oi4mrnuxb8qngsym4m&dl=1';
+const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const positions = {B:'Back',M:'Mittfältare',A:'Anfallare',MV:'Målvakt'};
 const json = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 export default {async fetch(request,env){
   const url=new URL(request.url);
-  if(url.pathname!=='/api/trupp')return env.ASSETS.fetch(request);
+  if(url.pathname==='/franvaro')return env.ASSETS.fetch(new Request(new URL('/franvaro.html',url),request));
+    if(url.pathname==='/api/franvaro'){
+      if(!env.DB)return json({error:'D1-databasen DB saknas'},503);
+      if(request.method==='GET'){
+        const date=url.searchParams.get('date');if(!validDate(date))return json({error:'Ogiltigt datum'},400);
+        const {results}=await env.DB.prepare('SELECT name FROM absence WHERE date = ? AND absent = 1').bind(date).all();
+        return json({absent:results.map(x=>x.name)});
+      }
+      if(request.method==='POST'){
+        let body;try{body=await request.json()}catch{return json({error:'Ogiltig JSON'},400)}
+        const {name,date,absent,reason=''}=body||{};
+        if(!validDate(date)||typeof name!=='string'||name.length>120||typeof absent!=='boolean'||typeof reason!=='string'||reason.length>100)return json({error:'Ogiltiga uppgifter'},400);
+        // Verify against the same Dropbox roster used by the application.
+        try{
+          const rosterResponse=await fetch(env.DROPBOX_TRUPP_URL||DROPBOX_URL,{redirect:'follow',signal:AbortSignal.timeout(15000)});
+          if(!rosterResponse.ok)throw Error('Kunde inte verifiera spelarlistan');
+          const bytes=await rosterResponse.arrayBuffer();if(bytes.byteLength>3000000)throw Error('För stor spelarlista');
+          const wb=XLSX.read(bytes,{type:'array'}),sheet=wb.Sheets[wb.SheetNames[0]];
+          if(!sheet)throw Error('Saknar spelarlista');
+          const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''});
+          const names=rows.map(row=>String(row[0]||'').trim().replace(/\s*[,;]\s*(MV|B|M|A)$/i,'').trim());
+          if(!names.includes(name))return json({error:'Spelaren finns inte i truppen'},400);
+        }catch(e){return json({error:'Kunde inte kontrollera truppen: '+e.message},502)}
+        await env.DB.prepare('INSERT INTO absence (date,name,absent,reason,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(date,name) DO UPDATE SET absent=excluded.absent,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP').bind(date,name,absent?1:0,reason).run();
+        return json({ok:true});
+      }
+      return json({error:'Metoden stöds inte'},405);
+    }
+    if(url.pathname!=='/api/trupp')return env.ASSETS.fetch(request);
   if(request.method!=='GET')return json({error:'Metoden stöds inte'},405);
   try{
     const response=await fetch(env.DROPBOX_TRUPP_URL||DROPBOX_URL,{redirect:'follow',signal:AbortSignal.timeout(15000)});
