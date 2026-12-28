@@ -85,7 +85,7 @@ textarea{min-height:110px}
       <button class="btn ghost small" id="all">Markera alla</button>
       <button class="btn ghost small" id="none">Avmarkera alla</button>
     </div>
-    <p class="muted" id="absmsg" role="status">Hämtar frånvaro...</p><div id="attend"></div>
+    <button type="button" id="refreshAbsent" class="btn ghost" style="margin:8px 0">↻ Uppdatera frånvaro</button><p class="muted" id="absmsg" role="status">Hämtar frånvaro...</p><div id="attend"></div>
   </div>
   <div class="card noprint">
     <h2>Spara träningen</h2>
@@ -182,10 +182,10 @@ const POS=["Målvakt","Back","Mittfältare","Anfallare"],OUT=["Back","Mittfälta
 const PL={Målvakt:"Målvakter",Back:"Backar",Mittfältare:"Mittfältare",Anfallare:"Anfallare"};
 let players=[],present=new Set(),last=null,log=[];
   let absent=new Set(),absenceReady=false;
-const SEEDV="2";
+const SEEDV="3";
 const SEED=[["Adam Friman","Mittfältare"],["Adam Qvistgaard","Mittfältare"],["Albin Grahn","Back"],["Andreas Olsson","Målvakt"],["Axel Andreasson","Back"],["Charlie Johansson","Anfallare"],["Daniel Larsson","Back"],["David Korneliusson","Mittfältare"],["Denis Taku","Anfallare"],["Dilan Raouf","Mittfältare"],["Emil Andersson","Mittfältare"],["Emil Sjöstedt","Anfallare"],["Felix Stengarn","Back"],["Filip Andreasson","Back"],["Gabbe Nuur Mohamed","Anfallare"],["Noah Larsson","Anfallare"],["Jonas Berglund","Back"],["Kevin Dahlström","Back"],["Marco Oinonen","Back"],["Martin Sajovic","Back"],["Mattias Andrén","Back"],["Milo Stenfeldt","Back"],["Mohamad \"Mommo\" Salem","Anfallare"],["Oscar Olsson","Mittfältare"],["Pontus Berkefors","Målvakt"],["Pontus Ewen","Anfallare"],["Pontus Wallin","Mittfältare"],["Samuel Henriksson","Målvakt"],["Steffen Hjort Sörensen","Mittfältare"],["Tim Boskic","Mittfältare"],["Tim Karlsson","Anfallare"]];
 const seedPlayers=()=>SEED.map((p,i)=>({id:"s"+i,name:p[0],pos:p[1]}));
-try{const sp=localStorage.getItem("yis_players"),nv=localStorage.getItem("yis_seedv")!==SEEDV;players=sp===null||nv?seedPlayers():JSON.parse(sp);present=nv?new Set():new Set(JSON.parse(localStorage.getItem("yis_present")||"[]"));if(nv){localStorage.setItem("yis_seedv",SEEDV);localStorage.setItem("yis_players",JSON.stringify(players));localStorage.removeItem("yis_present")}log=JSON.parse(localStorage.getItem("yis_log")||"[]")}catch(e){players=players.length?players:seedPlayers()}
+try{const sp=localStorage.getItem("yis_players"),nv=localStorage.getItem("yis_seedv")!==SEEDV;players=sp===null||nv?seedPlayers():JSON.parse(sp);present=nv?new Set(players.map(p=>p.id)):new Set(JSON.parse(localStorage.getItem("yis_present")||"[]"));if(nv){localStorage.setItem("yis_seedv",SEEDV);localStorage.setItem("yis_players",JSON.stringify(players));localStorage.removeItem("yis_present")}log=JSON.parse(localStorage.getItem("yis_log")||"[]")}catch(e){players=players.length?players:seedPlayers();present=new Set(players.map(p=>p.id))}
 const $=id=>document.getElementById(id);
 const save=()=>{try{localStorage.setItem("yis_players",JSON.stringify(players));localStorage.setItem("yis_present",JSON.stringify([...present]))}catch(e){}};
 const saveLog=()=>{try{localStorage.setItem("yis_log",JSON.stringify(log))}catch(e){}};
@@ -240,7 +240,8 @@ async function refreshAbsence(){
   }
   renderAttend();
 }
-$("dt").addEventListener("change",refreshAbsence);
+$("refreshAbsent").addEventListener("click",refreshAbsence);
+$("dt").addEventListener("change",()=>{present=new Set(players.map(p=>p.id));refreshAbsence()});
 window.addEventListener("focus",refreshAbsence);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshAbsence()});
 $("savetr").onclick=()=>{
@@ -399,7 +400,7 @@ $("copy").onclick=async()=>{
   try{await navigator.clipboard.writeText(t);$("copy").textContent="Kopierad"}catch(e){$("bulk").value=t;$("copy").textContent="Listan ligger i rutan ovan"}
   setTimeout(()=>$("copy").textContent="Kopiera trupplista",2000);
 };
-$("reset").onclick=()=>{if(confirm("Ersätt truppen med startlistan? Dina ändringar försvinner.")){players=seedPlayers();present.clear();save();renderSquad();renderAttend();$("result").innerHTML=""}};
+$("reset").onclick=()=>{if(confirm("Ersätt truppen med startlistan? Dina ändringar försvinner.")){players=seedPlayers();present=new Set(players.map(p=>p.id));save();renderSquad();renderAttend();$("result").innerHTML=""}};
 $("clear").onclick=()=>{if(players.length&&confirm("Ta bort alla spelare?")){players=[];present.clear();save();renderSquad();renderAttend();$("result").innerHTML=""}};
   $("syncdrop").onclick=async()=>{
     const btn=$("syncdrop"),msg=$("syncmsg");btn.disabled=true;msg.textContent="Hämtar truppen...";
@@ -422,10 +423,10 @@ $("clear").onclick=()=>{if(players.length&&confirm("Ta bort alla spelare?")){pla
       if(!confirm(`Uppdatera truppen till ${next.length} spelare? ${added} nya, ${removed} borttagna. Historiken behålls.`)){
         msg.textContent="Avbrutet. Inga ändringar gjordes.";return;
       }
-      players=next;present=new Set([...present].filter(id=>players.some(p=>p.id===id)));
+      players=next;present=new Set(players.map(p=>p.id).filter(id=>!absent.has(players.find(p=>p.id===id).name.toLocaleLowerCase("sv-SE"))));
       last=null;$("result").innerHTML="";$("again").hidden=true;$("print").hidden=true;
       save();renderSquad();renderAttend();
-      msg.textContent=`Klart: ${next.length} spelare, ${added} nya, ${removed} borttagna.`;
+      msg.textContent=`Klart: ${next.length} spelare, ${added} nya, ${removed} borttagna. Källa: ${data.source||"Dropbox"}.`;
     }catch(e){msg.textContent="Kunde inte uppdatera: "+e.message;}
     finally{btn.disabled=false;}
   };
