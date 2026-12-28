@@ -216,7 +216,35 @@ $("all").onclick=()=>{players.forEach(p=>{if(!absent.has(p.name.toLocaleLowerCas
 $("none").onclick=()=>{present.clear();save();renderAttend()};
 
 $("dt").value=today();
+let absenceRequest=0;
+async function refreshAbsence(){
+  const requestNumber=++absenceRequest;
+  const date=$("dt").value;
+  absenceReady=false;
+  $("absmsg").textContent="Hämtar frånvaro...";
+  try{
+    if(!date)throw Error("Välj ett träningsdatum.");
+    const response=await fetch("/api/franvaro?date="+encodeURIComponent(date),{cache:"no-store"});
+    if(!response.ok)throw Error("Serverfel "+response.status);
+    const data=await response.json();
+    if(!Array.isArray(data.absent))throw Error("Felaktigt svar från servern.");
+    if(requestNumber!==absenceRequest)return;
+    absent=new Set(data.absent.map(n=>n.toLocaleLowerCase("sv-SE")));
+    players.forEach(p=>{if(absent.has(p.name.toLocaleLowerCase("sv-SE")))present.delete(p.id)});
+    save();absenceReady=true;
+    $("absmsg").textContent=absent.size+" frånvaroanmälda för "+date+". Frånvarande spelare är spärrade.";
+  }catch(error){
+    if(requestNumber!==absenceRequest)return;
+    absent.clear();
+    $("absmsg").textContent="Kunde inte hämta frånvaro: "+error.message+". Försök igen innan du skapar lag.";
+  }
+  renderAttend();
+}
+$("dt").addEventListener("change",refreshAbsence);
+window.addEventListener("focus",refreshAbsence);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshAbsence()});
 $("savetr").onclick=()=>{
+  if(!absenceReady){$("trmsg").textContent="Vänta tills frånvaron har hämtats.";return}
   const d=$("dt").value,m=$("trmsg");
   if(!d){m.textContent="Välj ett datum först.";return}
   if(!players.length){m.textContent="Truppen är tom, det finns inget att spara.";return}
@@ -237,6 +265,7 @@ function quotas(f,size){
 }
 let lastNote="",lastForm="";
 function generate(){
+  if(!absenceReady){$("result").innerHTML='<div class="card">Frånvaro måste hämtas innan lag kan skapas.</div>';return}
   const n=+document.querySelector("input[name=n]:checked").value;
   const here=players.filter(p=>present.has(p.id)&&p.pos!=="Målvakt");
   const out=$("result");
@@ -400,7 +429,7 @@ $("clear").onclick=()=>{if(players.length&&confirm("Ta bort alla spelare?")){pla
     }catch(e){msg.textContent="Kunde inte uppdatera: "+e.message;}
     finally{btn.disabled=false;}
   };
-renderAttend();renderSquad();
+renderAttend();renderSquad();refreshAbsence();
 </script>
 </body>
 </html>
