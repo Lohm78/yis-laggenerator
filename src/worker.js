@@ -19,7 +19,7 @@ export default {async fetch(request,env){
         const {name,date,absent,reason=''}=body||{};
         if(!validDate(date)||typeof name!=='string'||name.length>120||typeof absent!=='boolean'||typeof reason!=='string'||reason.length>100)return json({error:'Ogiltiga uppgifter'},400);
         // Validate against the bundled roster. Update this list when the squad changes.
-        if(!FALLBACK_PLAYERS.some(p=>p.name===name))return json({error:'Spelaren finns inte i truppen'},400);
+        if(!(await loadRoster(env,url)).players.some(p=>p.name===name))return json({error:'Spelaren finns inte i truppen'},400);
         await env.DB.prepare('INSERT INTO absence (date,name,absent,reason,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(date,name) DO UPDATE SET absent=excluded.absent,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP').bind(date,name,absent?1:0,reason).run();
         return json({ok:true});
       }
@@ -27,28 +27,37 @@ export default {async fetch(request,env){
     }
     if(url.pathname!=='/api/trupp')return env.ASSETS.fetch(request);
   if(request.method!=='GET')return json({error:'Metoden stöds inte'},405);
-  try{
-    const response=await fetch(env.DROPBOX_TRUPP_URL||DROPBOX_URL,{redirect:'follow',signal:AbortSignal.timeout(15000)});
-    if(!response.ok)throw Error('Dropbox svarade '+response.status);
-    const bytes=await response.arrayBuffer();
-    if(bytes.byteLength>3000000)throw Error('Excel-filen är för stor');
-    const b=new Uint8Array(bytes);if(b[0]!==80||b[1]!==75)throw Error('Dropbox returnerade inte en Excel-fil. Kontrollera delningslänken.');
-    const workbook=XLSX.read(bytes,{type:'array'});
-    const sheet=workbook.Sheets[workbook.SheetNames[0]];
-    if(!sheet)throw Error('Inget kalkylblad hittades');
-    const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''});
-    const players=[];
-    for(let i=0;i<rows.length;i++){
-      const cells=rows[i].map(x=>String(x??'').trim());
-      if(!cells.some(Boolean))continue;
-      let name='',code='';
-      if(cells.length>=2&&/^(MV|B|M|A)$/i.test(cells[1])){name=cells[0];code=cells[1];}
-      else {const m=cells[0].match(/^(.+?)\s*[,;]\s*(MV|B|M|A)$/i);if(m){name=m[1];code=m[2];}}
-      if(!name||!code){if(i===0&&/namn|spelare/i.test(cells.join(' ')))continue;throw Error('Fel på rad '+(i+1)+'. Använd Namn, Position (B/M/A/MV).');}
-      players.push({name,pos:positions[code.toUpperCase()]});
-    }
-    if(!players.length)throw Error('Inga spelare hittades');
-    if(new Set(players.map(p=>p.name.toLocaleLowerCase('sv-SE'))).size!==players.length)throw Error('Dubbletter i trupplistan');
-    return json({players});
-  }catch(e){return json({players:FALLBACK_PLAYERS,source:'bundled-fallback',warning:'Dropbox kunde inte hämtas'});}
+  try{return json(await loadRoster(env,url));}
+  catch(e){return json({error:e.message||'Kunde inte hämta truppen'},502);}
 }};
+
+function parseRoster(bytes){
+  const b=new Uint8Array(bytes);if(b[0]!==80||b[1]!==75)throw Error('Inte en Excel-fil');
+  const wb=XLSX.read(bytes,{type:'array'}),sheet=wb.Sheets[wb.SheetNames[0]];
+  if(!sheet)throw Error('Inget kalkylblad');
+  const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''}),players=[];
+  for(let i=0;i<rows.length;i++){
+    const cells=rows[i].map(x=>String(x??'').trim());if(!cells.some(Boolean))continue;
+    let name='',code='';
+    if(/^(MV|B|M|A)$/i.test(cells[1]||'')){name=cells[0];code=cells[1]}
+    else{const m=(cells[0]||'').match(/^(.+?)\s*[,;]\s*(MV|B|M|A)$/i);if(m){name=m[1];code=m[2]}}
+    if(!name||!code){if(i===0&&/namn|spelare/i.test(cells.join(' ')))continue;throw Error('Ogiltig rad '+(i+1))}
+    players.push({name,pos:positions[code.toUpperCase()]});
+  }
+  if(!players.length||new Set(players.map(p=>p.name.toLocaleLowerCase('sv-SE'))).size!==players.length)throw Error('Tom trupp eller dubbletter');
+  return players;
+}
+async function loadRoster(env,url){
+  try{
+    const source=env.DROPBOX_TRUPP_URL||DROPBOX_URL;
+    const response=await fetch(source,{redirect:'follow',signal:AbortSignal.timeout(12000),headers:{'accept':'application/octet-stream'}});
+    if(!response.ok)throw Error('Dropbox '+response.status);
+    const bytes=await response.arrayBuffer();if(bytes.byteLength>3000000)throw Error('För stor fil');
+    return {players:parseRoster(bytes),source:'Dropbox'};
+  }catch(e){
+    const asset=await env.ASSETS.fetch(new Request(new URL('/trupp.xlsx',url)));
+    if(!asset.ok)throw Error('Dropbox misslyckades och reservfilen saknas');
+    const bytes=await asset.arrayBuffer();
+    return {players:parseRoster(bytes),source:'GitHub Excel-reservfil',warning:'Dropbox-länken behöver kontrolleras för automatisk synkronisering.'};
+  }
+}
